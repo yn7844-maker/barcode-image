@@ -19,9 +19,9 @@ export function parseCard(text: string): { draft: ProductDraft; candidates: stri
   };
 }
 
-export async function recognizeCard(image: HTMLCanvasElement, onProgress: (message: string) => void) {
-  const { createWorker } = await import("tesseract.js");
-  const worker = await createWorker(["kor", "eng"], 1, {
+export async function recognizeCard(image: HTMLCanvasElement, onProgress: (message: string) => void, numbersOnly = false) {
+  const { createWorker, PSM } = await import("tesseract.js");
+  const worker = await createWorker(numbersOnly ? "eng" : ["kor", "eng"], 1, {
     workerPath: "/ocr/worker.min.js",
     corePath: "/ocr/tesseract-core-lstm.wasm.js",
     langPath: "/ocr",
@@ -31,8 +31,14 @@ export async function recognizeCard(image: HTMLCanvasElement, onProgress: (messa
     ),
   });
   try {
+    if (numbersOnly) {
+      await worker.setParameters({ tessedit_char_whitelist: "0123456789", tessedit_pageseg_mode: PSM.SINGLE_LINE });
+    }
     const { data } = await worker.recognize(image);
-    return parseCard(data.text);
+    if (!numbersOnly) return parseCard(data.text);
+    const code = data.text.trim();
+    const productCode = isProductCode(code) ? code : "";
+    return { draft: { productCode, productName: "", price: "", promotion: "" }, candidates: [] };
   } finally {
     await worker.terminate();
   }
