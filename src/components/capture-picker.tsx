@@ -155,7 +155,7 @@ export function CapturePicker({ libraryFirst }: { libraryFirst: boolean }) {
             onChange={() => { setNumbersOnly(false); setResult(null); }} /> 카드 전체</label>
         </fieldset>
         {numbersOnly && <div className="form-stack">
-          <p className="hint">사진 위를 드래그해 인쇄된 숫자만 감싸세요. 막대, 가격, 행사 문구는 선택 영역 밖에 두세요.</p>
+          <p className="hint">사진 위를 드래그해 숫자 전체를 감싸세요. 주변 글자가 조금 들어가도 괜찮아요. 가능하면 바코드 막대는 영역 밖에 두세요.</p>
           <details className="crop-adjust">
             <summary>영역 위치·크기 미세 조정</summary>
             {([
@@ -178,7 +178,9 @@ export function CapturePicker({ libraryFirst }: { libraryFirst: boolean }) {
         {progress && <p role="status">{progress}</p>}
       </>}
       {result && <section className="form-stack" aria-label="사진 인식 결과">
-        <p>{result.draft.productCode ? `인식한 상품번호: ${result.draft.productCode}` : "상품번호를 확정하지 못했어요. 번호 영역을 다시 선택하거나 직접 입력하세요."}</p>
+        <p>{result.draft.productCode ? `인식한 상품번호: ${result.draft.productCode}` : result.candidates.length > 1
+          ? "읽힌 번호가 여러 개예요. 사진의 상품번호와 같은 후보를 선택하세요."
+          : "상품번호를 읽지 못했어요. 숫자 양끝이 잘리지 않도록 다시 선택하거나 직접 입력하세요."}</p>
         {result.candidates.length > 1 && <div className="flex flex-wrap gap-2">
           {result.candidates.map((code) => <button className="button secondary" key={code}
             onClick={() => review({ ...result.draft, productCode: code })}>{code}</button>)}
