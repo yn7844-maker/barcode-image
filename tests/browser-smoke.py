@@ -1,0 +1,102 @@
+"""Run with Python Playwright, Pillow and Chromium against a running app."""
+import io
+import os
+import subprocess
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+from playwright.sync_api import expect, sync_playwright
+
+host = os.getenv("APP_URL", "http://localhost:3000")
+decoder = Path(__file__).with_name("decode-barcode.cjs")
+
+
+def assert_barcode(page, label, expected):
+    bitmap = page.get_by_role("img", name=label).screenshot()
+    with Image.open(io.BytesIO(bitmap)) as image:
+        grayscale = image.convert("L")
+        result = subprocess.check_output(
+            ["node", str(decoder), str(image.width), str(image.height)],
+            input=grayscale.tobytes(),
+        )
+    assert result.decode().strip() == expected
+
+
+def make_card():
+    image = Image.new("RGB", (840, 400), "white")
+    font = ImageFont.truetype("DejaVuSans.ttf", 53)
+    ImageDraw.Draw(image).multiline_text(
+        (48, 35), "Product name: Test Milk\nCode: 001234\nPrice: 2300\n2+1",
+        fill="black", font=font, spacing=20,
+    )
+    data = io.BytesIO()
+    image.save(data, format="PNG")
+    return data.getvalue()
+
+
+with sync_playwright() as playwright:
+    browser_path = os.getenv("CHROMIUM_PATH")
+    browser = playwright.chromium.launch(executable_path=browser_path)
+    page = browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    page.set_default_timeout(12000)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(host)
+    page.get_by_role("link", name="상품번호 직접 입력").click()
+    page.get_by_label("상품번호 필수").fill("001234")
+    page.get_by_label("상품명").fill("테스트 우유")
+    page.get_by_role("button", name="바코드 생성").click()
+    assert_barcode(page, "Code 128 바코드 001234", "001234")
+    page.get_by_role("button", name="목록에 저장").click()
+    expect(page.get_by_role("status")).to_have_text("기기 목록에 저장했어요.")
+    page.get_by_role("button", name="목록에 저장").click()
+    expect(page.get_by_role("status")).to_have_text("목록의 바코드를 업데이트했어요.")
+    page.get_by_role("link", name="홈으로").click()
+    page.get_by_role("link", name="상품번호 직접 입력").click()
+    page.get_by_label("상품번호 필수").fill("4006381333931")
+    page.get_by_role("button", name="바코드 생성").click()
+    page.get_by_label("바코드 규격").select_option("EAN13")
+    assert_barcode(page, "EAN-13 바코드 4006381333931", "4006381333931")
+    page.get_by_role("button", name="목록에 저장").click()
+    page.get_by_role("link", name="목록 보기").click()
+    expect(page).to_have_url(host + "/history")
+    page.reload()
+    expect(page.locator("li.history-item")).to_have_count(2)
+    page.get_by_role("button", name="연속 스캔").click()
+    expect(page.get_by_role("dialog")).to_be_visible()
+    page.get_by_role("button", name="다음").click()
+    expect(page.get_by_role("img", name="Code 128 바코드 001234")).to_be_visible()
+    page.get_by_role("button", name="닫기").click()
+    page.get_by_label("목록 검색").fill("001234")
+    expect(page.locator("li.history-item")).to_have_count(1)
+    page.get_by_role("button", name="수정", exact=True).click()
+    expect(page.get_by_label("상품번호 필수")).to_have_value("001234")
+    page.get_by_label("상품번호 필수").fill("001235")
+    page.get_by_role("button", name="바코드 생성").click()
+    page.get_by_role("button", name="목록에 저장").click()
+    expect(page.get_by_role("status")).to_have_text("목록의 바코드를 업데이트했어요.")
+    page.get_by_role("link", name="목록 보기").click()
+    expect(page).to_have_url(host + "/history")
+    expect(page.locator("li.history-item")).to_have_count(2)
+    expect(page.get_by_text("001235 · Code 128")).to_be_visible()
+    page.get_by_label("목록 검색").fill("001235")
+    page.get_by_role("button", name="삭제", exact=True).click()
+    expect(page.locator("li.history-item")).to_have_count(0)
+    print("PASS: Code 128 and EAN-13 raster decoded independently by ZXing; save, deduplication, edit, reload, search, delete and sequential scan", flush=True)
+
+    if not os.getenv("SKIP_OCR"):
+        page.get_by_role("link", name="홈으로").click()
+        page.get_by_role("link", name="사진첩에서 선택").click()
+        page.get_by_label("사진첩 열기").set_input_files(
+            {"name": "card.png", "mimeType": "image/png", "buffer": make_card()},
+        )
+        expect(page.get_by_alt_text("선택한 행사카드 사진")).to_be_visible()
+        page.get_by_role("button", name="사진에서 글자 읽기").click()
+        expect(page.get_by_text("인식한 상품번호: 001234")).to_be_visible(timeout=120_000)
+        page.get_by_role("button", name="인식 결과 확인·수정").click()
+        expect(page.get_by_label("상품번호 필수")).to_have_value("001234")
+        expect(page.get_by_label("상품명")).to_have_value("Test Milk")
+        expect(page.get_by_label("가격")).to_have_value("2300")
+        expect(page.get_by_label("행사 유형")).to_have_value("2+1")
+        print("PASS: synthetic card OCR populates confirmed product fields", flush=True)
+    assert not errors, errors
