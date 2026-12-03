@@ -50,23 +50,30 @@ export async function recognizeCard(image: HTMLCanvasElement, onProgress: (messa
     }
     await worker.setParameters({
       tessedit_char_whitelist: "0123456789",
-      tessedit_pageseg_mode: PSM.SINGLE_LINE,
       preserve_interword_spaces: "1",
     });
 
     const angles = image.width >= image.height ? [0, 180, 90, 270] : [90, 270, 0, 180];
     for (const angle of angles) {
       const source = angle === 0 ? image : rotateNumberCrop(image, angle);
-      const { data } = await worker.recognize(source);
-      const productCode = parseNumberLine(data.text);
-      if (productCode) return { draft: numberDraft(productCode), candidates: [] };
+      // Separate neighboring rows first, then retry a tight crop as a single line.
+      for (const segmentation of [PSM.SINGLE_BLOCK, PSM.SINGLE_LINE]) {
+        await worker.setParameters({ tessedit_pageseg_mode: segmentation });
+        const { data } = await worker.recognize(source);
+        const candidates = [...new Set(data.text.split(/\r?\n/).map(parseNumberLine).filter(Boolean))];
+        if (candidates.length > 0) {
+          return {
+            draft: numberDraft(candidates.length === 1 ? candidates[0] : ""),
+            candidates,
+          };
+        }
+      }
     }
     return { draft: numberDraft(""), candidates: [] };
   } finally {
     await worker.terminate();
   }
 }
-
 
 function rotateNumberCrop(image: HTMLCanvasElement, angle: number): HTMLCanvasElement {
   const rotated = document.createElement("canvas");
