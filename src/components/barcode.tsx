@@ -4,20 +4,30 @@ import { useEffect, useRef, type ReactNode } from "react";
 import JsBarcode from "jsbarcode";
 import { formatName, type BarcodeFormat } from "@/lib/product";
 
+const barcodeOptions = {
+  width: 2.4,
+  height: 100,
+  margin: 28,
+  fontSize: 19,
+  lineColor: "#000000",
+  background: "#ffffff",
+};
+
+export function downloadBarcodePng(code: string, format: BarcodeFormat) {
+  const canvas = document.createElement("canvas");
+  JsBarcode(canvas, code, { ...barcodeOptions, format, width: 4, height: 160, margin: 48, fontSize: 32 });
+  const link = document.createElement("a");
+  link.href = canvas.toDataURL("image/png");
+  link.download = `barcode-${code}-${format.toLowerCase()}.png`;
+  link.click();
+}
+
 export function Barcode({ code, format }: { code: string; format: BarcodeFormat }) {
   const svg = useRef<SVGSVGElement>(null);
 
   useEffect(() => {
     if (!svg.current) return;
-    JsBarcode(svg.current, code, {
-      format,
-      width: 2.4,
-      height: 100,
-      margin: 28,
-      fontSize: 19,
-      lineColor: "#000000",
-      background: "#ffffff",
-    });
+    JsBarcode(svg.current, code, { ...barcodeOptions, format });
   }, [code, format]);
 
   return (

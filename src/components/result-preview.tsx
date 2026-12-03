@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useDraft } from "./draft";
-import { Barcode, ScanDialog } from "./barcode";
+import { Barcode, ScanDialog, downloadBarcodePng } from "./barcode";
 import { isGtin13, isProductCode, type BarcodeFormat } from "@/lib/product";
 import { saveBarcode } from "@/lib/history";
 
@@ -55,7 +55,16 @@ export function ResultPreview() {
           <p className="hint">EAN-13 체크 디지트가 일치하지 않습니다. 이 번호는 Code 128로 표시할 수 있어요.</p>}
       </div>
       <Barcode code={product.productCode} format={selectedFormat} />
-      <button type="button" className="button secondary" onClick={() => setScan(true)}>전체 화면으로 스캔</button>
+      <div className="grid grid-cols-2 gap-3">
+        <button type="button" className="button secondary" onClick={() => {
+          try {
+            downloadBarcodePng(product.productCode, selectedFormat);
+          } catch {
+            setMessage("PNG 파일을 만들지 못했어요. 화면에 표시된 바코드를 사용해 주세요.");
+          }
+        }}>PNG 이미지 저장</button>
+        <button type="button" className="button secondary" onClick={() => setScan(true)}>전체 화면으로 스캔</button>
+      </div>
       <dl className="product-details">
         <div><dt>상품명</dt><dd>{product.productName || "미입력"}</dd></div>
         <div><dt>가격</dt><dd>{product.price ? `${Number(product.price).toLocaleString("ko-KR")}원` : "미입력"}</dd></div>
