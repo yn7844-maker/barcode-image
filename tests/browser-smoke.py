@@ -34,6 +34,18 @@ def make_card():
     return data.getvalue()
 
 
+def make_noisy_card():
+    image = Image.new("RGB", (840, 400), "white")
+    font = ImageFont.truetype("DejaVuSans.ttf", 55)
+    draw = ImageDraw.Draw(image)
+    draw.text((70, 15), "WEEKEND SALE  2+1", fill="black", font=font)
+    draw.text((450, 125), "001234", fill="black", font=font)
+    draw.text((70, 255), "Price  987654", fill="black", font=font)
+    data = io.BytesIO()
+    image.save(data, format="PNG")
+    return data.getvalue()
+
+
 with sync_playwright() as playwright:
     browser_path = os.getenv("CHROMIUM_PATH")
     browser = playwright.chromium.launch(executable_path=browser_path)
@@ -91,6 +103,7 @@ with sync_playwright() as playwright:
             {"name": "card.png", "mimeType": "image/png", "buffer": make_card()},
         )
         expect(page.get_by_alt_text("선택한 행사카드 사진")).to_be_visible()
+        page.get_by_role("radio", name="카드 전체").check()
         page.get_by_role("button", name="사진에서 글자 읽기").click()
         expect(page.get_by_text("인식한 상품번호: 001234")).to_be_visible(timeout=120_000)
         page.get_by_role("button", name="인식 결과 확인·수정").click()
@@ -99,4 +112,24 @@ with sync_playwright() as playwright:
         expect(page.get_by_label("가격")).to_have_value("2300")
         expect(page.get_by_label("행사 유형")).to_have_value("2+1")
         print("PASS: synthetic card OCR populates confirmed product fields", flush=True)
+        page.get_by_role("link", name="홈으로").click()
+        page.get_by_role("link", name="사진첩에서 선택").click()
+        page.get_by_label("사진첩 열기").set_input_files(
+            {"name": "noisy-card.png", "mimeType": "image/png", "buffer": make_noisy_card()},
+        )
+        expect(page.get_by_role("radio", name="상품번호만")).to_be_checked()
+        photo = page.get_by_alt_text("선택한 행사카드 사진")
+        photo.scroll_into_view_if_needed()
+        box = photo.bounding_box()
+        assert box
+        page.mouse.move(box["x"] + box["width"] * .51, box["y"] + box["height"] * .30)
+        page.mouse.down()
+        page.mouse.move(box["x"] + box["width"] * .83, box["y"] + box["height"] * .51, steps=8)
+        page.mouse.up()
+        page.get_by_role("button", name="선택한 번호 읽기").click()
+        expect(page.get_by_text("인식한 상품번호: 001234")).to_be_visible(timeout=120_000)
+        page.get_by_role("button", name="인식 결과 확인·수정").click()
+        expect(page.get_by_label("상품번호 필수")).to_have_value("001234")
+        expect(page.get_by_label("가격")).to_have_value("")
+        print("PASS: dragged region preserves 001234 and excludes the unrelated six-digit price", flush=True)
     assert not errors, errors

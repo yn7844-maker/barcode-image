@@ -17,7 +17,7 @@ export default function Home() {
       <section className="actions" aria-label="상품 정보 입력 방법">
         <Link href="/capture" className="action-primary">
           <span className="icon-tile"><Icon name="camera" /></span>
-          <span><strong>행사카드 촬영</strong><small>카메라로 행사카드 찍기</small></span>
+          <span><strong>행사카드 촬영</strong><small>사진에서 상품번호 읽기</small></span>
           <span className="ml-auto"><Icon name="arrow" /></span>
         </Link>
         <div className="grid grid-cols-2 gap-3">
