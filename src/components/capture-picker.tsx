@@ -5,10 +5,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent } from "react";
 import { Icon } from "./icon";
 import { useDraft } from "./draft";
-import { numberDraft, recognizeCard } from "@/lib/ocr";
+import { recognizeCard } from "@/lib/ocr";
 import type { ProductDraft } from "@/lib/product";
-
-type RecognitionMode = "barcode" | "number" | "card";
 
 type Point = { x: number; y: number };
 const fullPhoto = { x: 0, y: 0, width: 1, height: 1 };
@@ -31,8 +29,7 @@ export function CapturePicker({ libraryFirst }: { libraryFirst: boolean }) {
   const [preview, setPreview] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [angle, setAngle] = useState(0);
-  const [mode, setMode] = useState<RecognitionMode>("number");
-  const numbersOnly = mode === "number";
+  const [numbersOnly, setNumbersOnly] = useState(true);
   const [crop, setCrop] = useState(middleStrip);
   const start = useRef<Point | null>(null);
   const [progress, setProgress] = useState("");
@@ -89,26 +86,18 @@ export function CapturePicker({ libraryFirst }: { libraryFirst: boolean }) {
       const width = Math.max(1, Math.round(cropWidth * scale));
       const height = Math.max(1, Math.round(cropHeight * scale));
       const canvas = document.createElement("canvas");
-      const rotation = mode === "barcode" ? 0 : angle;
       const padding = numbersOnly ? 18 : 0;
-      canvas.width = (rotation % 180 ? height : width) + padding * 2;
-      canvas.height = (rotation % 180 ? width : height) + padding * 2;
+      canvas.width = (angle % 180 ? height : width) + padding * 2;
+      canvas.height = (angle % 180 ? width : height) + padding * 2;
       const context = canvas.getContext("2d");
       if (!context) throw new Error("Canvas unavailable");
       context.fillStyle = "#ffffff";
       context.fillRect(0, 0, canvas.width, canvas.height);
       if (numbersOnly) context.filter = "grayscale(1) contrast(1.25)";
       context.translate(canvas.width / 2, canvas.height / 2);
-      context.rotate(rotation * Math.PI / 180);
+      context.rotate(angle * Math.PI / 180);
       context.drawImage(photo, photo.naturalWidth * region.x, photo.naturalHeight * region.y,
         cropWidth, cropHeight, -width / 2, -height / 2, width, height);
-      if (mode === "barcode") {
-        setProgress("바코드 막대를 읽는 중…");
-        const { readPackageBarcode } = await import("@/lib/read-package-barcode");
-        const code = await readPackageBarcode(canvas);
-        if (token === run.current) setResult({ draft: numberDraft(code), candidates: [] });
-        return;
-      }
       const data = await recognizeCard(canvas, (message) => { if (token === run.current) setProgress(message); }, numbersOnly);
       if (token === run.current) setResult(data);
     } catch {
@@ -160,15 +149,13 @@ export function CapturePicker({ libraryFirst }: { libraryFirst: boolean }) {
       {preview && <>
         <fieldset className="recognition-mode" disabled={Boolean(progress)}>
           <legend>인식 범위</legend>
-          {([["number", "상품번호만"], ["barcode", "포장 바코드"], ["card", "카드 전체"]] as const)
-            .map(([value, label]) => <label key={value}>
-              <input type="radio" name="ocr-mode" checked={mode === value}
-                onChange={() => { setMode(value); setResult(null); setError(""); }} />
-              {label}
-            </label>)}
+          <label><input type="radio" name="ocr-mode" checked={numbersOnly}
+            onChange={() => { setNumbersOnly(true); setResult(null); }} /> 상품번호만</label>
+          <label><input type="radio" name="ocr-mode" checked={!numbersOnly}
+            onChange={() => { setNumbersOnly(false); setResult(null); }} /> 카드 전체</label>
         </fieldset>
         {numbersOnly && <div className="form-stack">
-          <p className="hint">사진 위를 드래그해 상품번호 한 줄만 감싸세요. 가격이나 행사 문구는 영역 밖에 두세요.</p>
+          <p className="hint">사진 위를 드래그해 인쇄된 숫자만 감싸세요. 막대, 가격, 행사 문구는 선택 영역 밖에 두세요.</p>
           <details className="crop-adjust">
             <summary>영역 위치·크기 미세 조정</summary>
             {([
@@ -186,20 +173,17 @@ export function CapturePicker({ libraryFirst }: { libraryFirst: boolean }) {
             </label>)}
           </details>
         </div>}
-        {mode === "barcode" && <p className="hint">검은 막대 전체와 양옆 흰 여백이 사진에 들어오도록 찍으세요. 옆으로 찍은 사진도 읽을 수 있어요.</p>}
-        {mode !== "barcode" && <button className="button secondary" disabled={Boolean(progress)} onClick={() => { setAngle((angle + 90) % 360); setResult(null); }}>인식 방향 90° 회전 · {angle}°</button>}
-        <button className="button primary" disabled={Boolean(progress)} onClick={recognize}>{mode === "barcode" ? "포장 바코드 읽기" : numbersOnly ? "선택한 번호 읽기" : "사진에서 글자 읽기"}</button>
+        <button className="button secondary" disabled={Boolean(progress)} onClick={() => { setAngle((angle + 90) % 360); setResult(null); }}>인식 방향 90° 회전 · {angle}°</button>
+        <button className="button primary" disabled={Boolean(progress)} onClick={recognize}>{numbersOnly ? "선택한 번호 읽기" : "사진에서 글자 읽기"}</button>
         {progress && <p role="status">{progress}</p>}
       </>}
       {result && <section className="form-stack" aria-label="사진 인식 결과">
-        <p>{result.draft.productCode ? `인식한 상품번호: ${result.draft.productCode}` : mode === "barcode"
-          ? "바코드를 읽지 못했어요. 막대와 흰 여백이 선명하게 보이도록 다시 찍거나 상품번호만 모드를 사용하세요."
-          : "상품번호를 확정하지 못했어요. 번호 영역을 다시 선택하거나 직접 입력하세요."}</p>
+        <p>{result.draft.productCode ? `인식한 상품번호: ${result.draft.productCode}` : "상품번호를 확정하지 못했어요. 번호 영역을 다시 선택하거나 직접 입력하세요."}</p>
         {result.candidates.length > 1 && <div className="flex flex-wrap gap-2">
           {result.candidates.map((code) => <button className="button secondary" key={code}
             onClick={() => review({ ...result.draft, productCode: code })}>{code}</button>)}
         </div>}
-        <button className="button primary" onClick={() => review(result.draft)}>인식 결과 확인·수정</button>
+        <button className="button primary" onClick={() => review(result.draft)}>{result.draft.productCode ? "번호 확인 후 바코드 만들기" : "상품번호 직접 입력하기"}</button>
       </section>}
       <NewEntryLink href="/manual" className="button text-button">상품번호 직접 입력 <Icon name="arrow" /></NewEntryLink>
     </div>

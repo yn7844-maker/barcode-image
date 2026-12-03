@@ -7,8 +7,8 @@ export function numberDraft(productCode: string): ProductDraft {
 export function parseNumberLine(text: string): string {
   const line = text.trim();
   if (isProductCode(line)) return line;
-  // EAN-13 prints its leading digit separately from the two groups of six.
-  if (!/^[0-9][ \t]*[0-9]{6}[ \t]*[0-9]{6}$/.test(line)) return "";
+  // Preserve line boundaries and only join a spaced number when GTIN-13 validates.
+  if (!/^[0-9 \t]+$/.test(line)) return "";
   const compact = line.replace(/[ \t]/g, "");
   return isGtin13(compact) ? compact : "";
 }
@@ -44,13 +44,38 @@ export async function recognizeCard(image: HTMLCanvasElement, onProgress: (messa
     ),
   });
   try {
-    if (numbersOnly) {
-      await worker.setParameters({ tessedit_char_whitelist: "0123456789", tessedit_pageseg_mode: PSM.SINGLE_LINE, preserve_interword_spaces: "1" });
+    if (!numbersOnly) {
+      const { data } = await worker.recognize(image);
+      return parseCard(data.text);
     }
-    const { data } = await worker.recognize(image);
-    if (!numbersOnly) return parseCard(data.text);
-    return { draft: numberDraft(parseNumberLine(data.text)), candidates: [] };
+    await worker.setParameters({
+      tessedit_char_whitelist: "0123456789",
+      tessedit_pageseg_mode: PSM.SINGLE_LINE,
+      preserve_interword_spaces: "1",
+    });
+
+    const angles = image.width >= image.height ? [0, 180, 90, 270] : [90, 270, 0, 180];
+    for (const angle of angles) {
+      const source = angle === 0 ? image : rotateNumberCrop(image, angle);
+      const { data } = await worker.recognize(source);
+      const productCode = parseNumberLine(data.text);
+      if (productCode) return { draft: numberDraft(productCode), candidates: [] };
+    }
+    return { draft: numberDraft(""), candidates: [] };
   } finally {
     await worker.terminate();
   }
+}
+
+
+function rotateNumberCrop(image: HTMLCanvasElement, angle: number): HTMLCanvasElement {
+  const rotated = document.createElement("canvas");
+  rotated.width = angle % 180 ? image.height : image.width;
+  rotated.height = angle % 180 ? image.width : image.height;
+  const context = rotated.getContext("2d");
+  if (!context) throw new Error("Canvas unavailable");
+  context.translate(rotated.width / 2, rotated.height / 2);
+  context.rotate(angle * Math.PI / 180);
+  context.drawImage(image, -image.width / 2, -image.height / 2);
+  return rotated;
 }
