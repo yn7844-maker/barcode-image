@@ -1,4 +1,17 @@
-import { isProductCode, type ProductDraft } from "./product";
+import { isGtin13, isProductCode, type ProductDraft } from "./product";
+
+export function numberDraft(productCode: string): ProductDraft {
+  return { productCode, productName: "", price: "", promotion: "" };
+}
+
+export function parseNumberLine(text: string): string {
+  const line = text.trim();
+  if (isProductCode(line)) return line;
+  // EAN-13 prints its leading digit separately from the two groups of six.
+  if (!/^[0-9][ \t]*[0-9]{6}[ \t]*[0-9]{6}$/.test(line)) return "";
+  const compact = line.replace(/[ \t]/g, "");
+  return isGtin13(compact) ? compact : "";
+}
 
 export function parseCard(text: string): { draft: ProductDraft; candidates: string[] } {
   const candidates = [...new Set(text.match(/\b(?:[0-9]{13}|[0-9]{6})\b/g) ?? [])];
@@ -32,13 +45,11 @@ export async function recognizeCard(image: HTMLCanvasElement, onProgress: (messa
   });
   try {
     if (numbersOnly) {
-      await worker.setParameters({ tessedit_char_whitelist: "0123456789", tessedit_pageseg_mode: PSM.SINGLE_LINE });
+      await worker.setParameters({ tessedit_char_whitelist: "0123456789", tessedit_pageseg_mode: PSM.SINGLE_LINE, preserve_interword_spaces: "1" });
     }
     const { data } = await worker.recognize(image);
     if (!numbersOnly) return parseCard(data.text);
-    const code = data.text.trim();
-    const productCode = isProductCode(code) ? code : "";
-    return { draft: { productCode, productName: "", price: "", promotion: "" }, candidates: [] };
+    return { draft: numberDraft(parseNumberLine(data.text)), candidates: [] };
   } finally {
     await worker.terminate();
   }
