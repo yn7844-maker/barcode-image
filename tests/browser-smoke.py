@@ -20,6 +20,7 @@ def assert_barcode(page, label, expected):
             input=grayscale.tobytes(),
         )
     assert result.decode().strip() == expected
+    return bitmap
 
 
 def make_card():
@@ -68,7 +69,7 @@ with sync_playwright() as playwright:
     page.get_by_label("상품번호 필수").fill("4006381333931")
     page.get_by_role("button", name="바코드 생성").click()
     page.get_by_label("바코드 규격").select_option("EAN13")
-    assert_barcode(page, "EAN-13 바코드 4006381333931", "4006381333931")
+    ean_bitmap = assert_barcode(page, "EAN-13 바코드 4006381333931", "4006381333931")
     page.get_by_role("button", name="목록에 저장").click()
     page.get_by_role("link", name="목록 보기").click()
     expect(page).to_have_url(host + "/history")
@@ -95,6 +96,23 @@ with sync_playwright() as playwright:
     page.get_by_role("button", name="삭제", exact=True).click()
     expect(page.locator("li.history-item")).to_have_count(0)
     print("PASS: Code 128 and EAN-13 raster decoded independently by ZXing; save, deduplication, edit, reload, search, delete and sequential scan", flush=True)
+
+    page.goto(host + "/capture?mode=library")
+    with Image.open(io.BytesIO(ean_bitmap)) as barcode:
+        rotated = barcode.convert("RGB").rotate(90, expand=True)
+        package = Image.new("RGB", (520, 420), "#2882b4")
+        package.paste(rotated, (280, 60))
+        barcode_photo = io.BytesIO()
+        package.save(barcode_photo, format="PNG")
+    page.get_by_label("사진첩 열기").set_input_files(
+        {"name": "sideways-package.png", "mimeType": "image/png", "buffer": barcode_photo.getvalue()},
+    )
+    page.get_by_role("radio", name="포장 바코드").check()
+    page.get_by_role("button", name="포장 바코드 읽기").click()
+    expect(page.get_by_text("인식한 상품번호: 4006381333931")).to_be_visible()
+    page.get_by_role("button", name="인식 결과 확인·수정").click()
+    expect(page.get_by_label("상품번호 필수")).to_have_value("4006381333931")
+    print("PASS: sideways EAN-13 on a package was read directly from its bars", flush=True)
 
     if not os.getenv("SKIP_OCR"):
         page.get_by_role("link", name="홈으로").click()
@@ -132,4 +150,17 @@ with sync_playwright() as playwright:
         expect(page.get_by_label("상품번호 필수")).to_have_value("001234")
         expect(page.get_by_label("가격")).to_have_value("")
         print("PASS: dragged region preserves 001234 and excludes the unrelated six-digit price", flush=True)
+        page.goto(host + "/capture?mode=library")
+        number_photo = Image.new("RGB", (840, 400), "white")
+        font = ImageFont.truetype("DejaVuSans.ttf", 48)
+        ImageDraw.Draw(number_photo).text((100, 167), "8   801166   020923", fill="black", font=font)
+        grouped_photo = io.BytesIO()
+        number_photo.save(grouped_photo, format="PNG")
+        page.get_by_label("사진첩 열기").set_input_files(
+            {"name": "grouped-number.png", "mimeType": "image/png", "buffer": grouped_photo.getvalue()},
+        )
+        expect(page.get_by_alt_text("선택한 행사카드 사진")).to_be_visible()
+        page.get_by_role("button", name="선택한 번호 읽기").click()
+        expect(page.get_by_text("인식한 상품번호: 8801166020923")).to_be_visible(timeout=120_000)
+        print("PASS: grouped printed EAN-13 digits were normalized and checked", flush=True)
     assert not errors, errors
